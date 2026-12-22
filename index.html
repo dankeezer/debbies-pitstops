@@ -279,8 +279,8 @@ if(navigator.geolocation){ watchId=navigator.geolocation.watchPosition(onPos,onE
 else onErr();
 
 // manual waypoints = curated stops + destination
-const WP=[{name:"NYC (GWB)",lat:40.851,lon:-73.952}, ...STOPS.map(s=>({name:s.name,lat:s.lat,lon:s.lon})),
-          {name:"Canfield, OH",lat:41.02,lon:-80.76}];
+const WP=[{name:"Lincoln Tunnel (NJ side)",lat:40.7672,lon:-74.0243}, ...STOPS.map(s=>({name:s.name,lat:s.lat,lon:s.lon})),
+          {name:"Youngstown, OH",lat:41.0998,lon:-80.6495}];
 const sel=document.getElementById('manual');
 WP.forEach((w,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=w.name; sel.appendChild(o); });
 function setManual(){ const i=sel.value; if(i==='')return; pos={lat:WP[i].lat,lon:WP[i].lon};
