@@ -201,6 +201,31 @@ async function routePolyline(origin, destination){
   return j.routes[0].polyline.encodedPolyline;
 }
 
+/* Places Text Search (New) REST — supports searchAlongRouteParameters (the JS library doesn't) */
+async function sarSearch(encodedPolyline, textQuery){
+  const res=await fetch("https://places.googleapis.com/v1/places:searchText",{
+    method:"POST",
+    headers:{ "Content-Type":"application/json", "X-Goog-Api-Key":getKey(),
+      "X-Goog-FieldMask":"places.id,places.displayName,places.location,places.types" },
+    body:JSON.stringify({ textQuery, maxResultCount:20,
+      searchAlongRouteParameters:{ polyline:{ encodedPolyline } } }) });
+  const j=await res.json();
+  if(j.error) throw new Error((j.error.message||JSON.stringify(j.error)));
+  return j.places||[];
+}
+function restPlaceToStop(pl){
+  const types=pl.types||[], has=(...t)=>t.some(x=>types.includes(x));
+  let enclosed=true, kind='stop';
+  if(has('rest_stop')){ enclosed=false; kind='rest stop'; }
+  else if(has('gas_station')){ enclosed=false;
+    kind = has('restaurant','fast_food_restaurant') ? 'plaza · fuel + food'
+         : has('convenience_store') ? 'fuel + convenience' : 'fuel'; }
+  return { name:(pl.displayName&&pl.displayName.text)||'Place',
+    lat:pl.location.latitude, lon:pl.location.longitude, placeId:pl.id, kind,
+    amen:types.filter(t=>!['point_of_interest','establishment'].includes(t)).slice(0,4).map(t=>t.replace(/_/g,' ')),
+    enclosed, live:true };
+}
+
 async function computeRouteStops(origin, destination){
   const g=await ensureGoogle(); if(!g) return [];
   const enc=await routePolyline(origin, destination);
@@ -210,10 +235,8 @@ async function computeRouteStops(origin, destination){
   for(const poly of chunks){
     for(const q of ["rest area","gas station"]){
       try{
-        const {places}=await g.Place.searchByText({ textQuery:q, maxResultCount:20,
-          fields:["id","displayName","location","types"],
-          searchAlongRouteParameters:{polyline:{encodedPolyline:poly}} });
-        (places||[]).forEach(pl=>{ if(pl.id && !found.has(pl.id)) found.set(pl.id, placeToStop(pl)); });
+        const places=await sarSearch(poly, q);
+        places.forEach(pl=>{ if(pl.id && !found.has(pl.id)) found.set(pl.id, restPlaceToStop(pl)); });
       }catch(e){ console.warn("search-along-route failed:",q,e); sarErr=(e&&e.message)||String(e); }
     }
   }
