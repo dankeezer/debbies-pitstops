@@ -162,27 +162,39 @@ async function weatherFor(points){
 }
 
 /* optional live POI from OpenStreetMap (Overpass) near current pos */
+let liveCount=null, liveErr=false;
 async function liveStops(p){
-  const q=`[out:json][timeout:20];(
-    node(around:16000,${p.lat},${p.lon})[highway=rest_area];
-    node(around:16000,${p.lat},${p.lon})[amenity=toilets];
-    node(around:16000,${p.lat},${p.lon})[amenity=cafe];
-    node(around:16000,${p.lat},${p.lon})[amenity=fast_food];
-    node(around:16000,${p.lat},${p.lon})[amenity=library];
-    node(around:16000,${p.lat},${p.lon})[leisure=playground];
-  );out body 40;`;
+  liveErr=false; const r=16000;
+  // nwr = node/way/relation (many POIs are building polygons, not nodes)
+  const q=`[out:json][timeout:25];(
+    nwr(around:${r},${p.lat},${p.lon})[highway=rest_area];
+    nwr(around:${r},${p.lat},${p.lon})[amenity=toilets];
+    nwr(around:${r},${p.lat},${p.lon})[amenity~"^(cafe|fast_food|restaurant)$"];
+    nwr(around:${r},${p.lat},${p.lon})[amenity=library];
+    nwr(around:${r},${p.lat},${p.lon})[amenity=fuel];
+    nwr(around:${r},${p.lat},${p.lon})[shop=convenience];
+    nwr(around:${r},${p.lat},${p.lon})[leisure=playground];
+  );out center 80;`;
   try{
-    const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:q});
-    const j=await r.json();
-    return j.elements.filter(e=>e.lat).map(e=>({
-      name:e.tags.name||({toilets:"Public restroom",playground:"Playground"}[e.tags.amenity||e.tags.leisure]||"Stop"),
-      type: e.tags.amenity==='library'?'attraction': e.tags.highway==='rest_area'?'restarea':
-            e.tags.leisure==='playground'?'outdoor':'chain',
-      lat:e.lat, lon:e.lon, county:"(live)", amen:[e.tags.amenity||e.tags.leisure||e.tags.highway],
-      open24:false,
-      enclosed:(e.tags.amenity==='library'||e.tags.amenity==='fast_food'||e.tags.amenity==='cafe'),
-      oh:e.tags.opening_hours, live:true }));
-  }catch(e){ return []; }
+    const res=await fetch("https://overpass-api.de/api/interpreter",
+      {method:"POST",body:"data="+encodeURIComponent(q)});
+    const j=await res.json();
+    const out=(j.elements||[]).map(e=>{
+      const lat=e.lat??(e.center&&e.center.lat), lon=e.lon??(e.center&&e.center.lon);
+      if(lat==null) return null;
+      const t=e.tags||{}; const kind=t.amenity||t.leisure||t.shop||t.highway;
+      return {
+        name:t.name||({toilets:"Public restroom",playground:"Playground",fuel:"Gas station",
+                       convenience:"Convenience store"}[kind]||"Stop"),
+        type: t.amenity==='library'?'attraction' : t.highway==='rest_area'?'restarea' :
+              t.leisure==='playground'?'outdoor' : 'chain',
+        lat, lon, county:"(live)", amen:[kind].filter(Boolean),
+        open24:/24\s*\/\s*7/.test(t.opening_hours||''),
+        enclosed:['library','fast_food','cafe','restaurant','convenience'].includes(kind),
+        oh:t.opening_hours, live:true };
+    }).filter(Boolean);
+    liveCount=out.length; return out;
+  }catch(e){ liveErr=true; liveCount=0; return []; }
 }
 
 function aheadOf(p,s){ // crude "is this stop ahead in travel direction?" using longitude along I-80
@@ -210,10 +222,11 @@ async function refresh(urgent){
   let cand = pool.map(s=>{
     const d=km(pos,s); const miles=d*0.621371; const eta=Math.round(miles/SPEED*60);
     return {...s, miles, eta, ahead:aheadOf(pos,s), mz:measlesAt(s)};
-  }).filter(s=> s.ahead && s.miles>1 && s.eta<=Math.max(winMin+6,22));
+    // keep stops that are ahead OR simply close by (reactive "nearest now"); drop only the exact spot
+  }).filter(s=> (s.ahead || s.miles<=5) && s.miles>0.15 && s.eta<=Math.max(winMin+6,25));
 
   cand.sort((a,b)=>a.eta-b.eta);
-  cand=cand.slice(0,6);
+  cand=cand.slice(0,8);
   const wx=await weatherFor(cand);
   cand.forEach((s,i)=>s.wx=wx[i]);
 
@@ -234,8 +247,11 @@ async function refresh(urgent){
   });
   cand.sort((a,b)=> (a.eta-b.eta) || (b.score-a.score));
 
-  stopsEl.innerHTML = cand.length? cand.map(card).join('') :
-    '<div class="card">No stop within range ahead. Widen the time window, flip direction, or enable live search.</div>';
+  const liveNote = document.getElementById('live').checked
+    ? `<div class="mini" style="margin:4px 0 2px">🛰 live map: ${liveErr?'search failed — Overpass busy, toggle it again':(liveCount!=null?liveCount+' nearby places found':'…')}</div>`
+    : '';
+  stopsEl.innerHTML = liveNote + (cand.length? cand.map(card).join('') :
+    '<div class="card">No stop within range. Widen the time window, flip direction, or enable live search.</div>');
 }
 
 function card(s){
