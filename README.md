@@ -1,4 +1,4 @@
-# Debbie's Pit-Stops — NYC ⇄ Canfield (I-80)
+# Debbie's Pit-Stops — NYC ⇄ Youngstown (I-80)
 
 One-page web app: finds baby-friendly stops near your live location while driving I-80,
 cross-referenced with weather and the 2026 measles outbreak. No backend, no API keys.
