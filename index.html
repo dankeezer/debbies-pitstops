@@ -160,7 +160,7 @@ async function googleStops(p){
 }
 
 /* ---------- Service stops ALONG THE ROUTE (Directions + Places search-along-route) ---------- */
-let routeStops=[], routeLoading=false;
+let routeStops=[], routeLoading=false, sarErr='';
 
 function placeToStop(pl){
   const c=_coord(pl.location), types=pl.types||[];
@@ -206,7 +206,7 @@ async function computeRouteStops(origin, destination){
   const enc=await routePolyline(origin, destination);
   const path=g.geometry.encoding.decodePath(enc);
   const chunks = chunkPath(path, g, 150000).slice(0,5);   // ~150km segments, capped for cost
-  const found=new Map();
+  const found=new Map(); sarErr='';
   for(const poly of chunks){
     for(const q of ["rest area","gas station"]){
       try{
@@ -214,7 +214,7 @@ async function computeRouteStops(origin, destination){
           fields:["id","displayName","location","types"],
           searchAlongRouteParameters:{polyline:{encodedPolyline:poly}} });
         (places||[]).forEach(pl=>{ if(pl.id && !found.has(pl.id)) found.set(pl.id, placeToStop(pl)); });
-      }catch(e){ console.warn("search-along-route failed:",q,e); }
+      }catch(e){ console.warn("search-along-route failed:",q,e); sarErr=(e&&e.message)||String(e); }
     }
   }
   const stops=[...found.values()];
@@ -227,10 +227,14 @@ async function loadRoute(){
   const bar=document.getElementById('destbar');
   if(!dest || !pos || !getKey()){ routeStops=[]; fillSvc(); return; }
   routeLoading=true; bar.textContent='🎯 '+dest.name+' · finding service stops…';
-  try{ routeStops=await computeRouteStops(pos, dest);
-       bar.textContent='🎯 Destination: '+dest.name+' · '+routeStops.length+' service stops on route'; }
+  try{
+    routeStops=await computeRouteStops(pos, dest);
+    const warn = (routeStops.length===0 && sarErr) ? ' · ⚠ places error: '+sarErr.slice(0,140) : (sarErr? ' · ⚠ '+sarErr.slice(0,100) : '');
+    bar.innerHTML='🎯 Destination: '+dest.name+' · '+routeStops.length+' service stops on route'
+      + (warn?'<span style="color:var(--warn)">'+warn+'</span>':'');
+  }
   catch(e){ routeStops=[]; console.warn("route failed:",e);
-       bar.textContent='🎯 '+dest.name+' · route unavailable (enable Routes API?)'; }
+    bar.innerHTML='🎯 '+dest.name+' · <span style="color:var(--bad)">route error: '+String((e&&e.message)||e).slice(0,180)+'</span>'; }
   routeLoading=false; fillSvc(); refresh();
 }
 function fillSvc(){
