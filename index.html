@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Debbie's Pit-Stops · NYC ⇄ Youngstown (I-80)</title>
+<title>Pitstops</title>
 <style>
   :root { --bg:#0f141b; --card:#19212c; --card2:#212b38; --accent:#4bb3fd; --good:#39d98a;
           --warn:#ffb020; --bad:#ff5c5c; --txt:#e8edf3; --muted:#90a0b3; }
@@ -14,17 +14,15 @@
   h1 { font-size:18px; margin:0 0 2px; }
   .sub { color:var(--muted); font-size:12px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  button { font:inherit; border:0; border-radius:12px; padding:10px 14px; color:#fff; background:var(--card2);
-           cursor:pointer; }
-  button.toggle.active { background:var(--accent); color:#06121f; font-weight:600; }
-  #woke { width:100%; background:var(--accent); color:#06121f; font-size:18px; font-weight:700;
-          padding:16px; border-radius:16px; margin:8px 0; }
+  button { font:inherit; border:0; border-radius:12px; padding:10px 14px; color:#fff; background:var(--card2); cursor:pointer; }
+  #woke { width:100%; background:var(--accent); color:#06121f; font-size:18px; font-weight:700; padding:16px; border-radius:16px; margin:8px 0; }
+  input[type=text], input[type=password], input#destin, input#posin {
+    flex:1; min-width:160px; background:var(--card2); color:var(--txt); border:0; border-radius:10px; padding:8px; }
   .banner { border-radius:12px; padding:10px 12px; margin:8px 0; font-size:14px; }
   .banner.ok { background:rgba(57,217,138,.14); border:1px solid rgba(57,217,138,.4); }
   .banner.hot { background:rgba(255,92,92,.14); border:1px solid rgba(255,92,92,.5); }
   .banner.mod { background:rgba(255,176,32,.14); border:1px solid rgba(255,176,32,.45); }
-  .card { background:var(--card); border-radius:16px; padding:12px 14px; margin:10px 0;
-          border:1px solid #243041; }
+  .card { background:var(--card); border-radius:16px; padding:12px 14px; margin:10px 0; border:1px solid #243041; }
   .card.flag-hot { border-color:rgba(255,92,92,.6); }
   .card h3 { margin:0 0 2px; font-size:16px; }
   .eta { font-weight:700; color:var(--accent); }
@@ -33,8 +31,7 @@
   .chip.good { color:var(--good); } .chip.warn { color:var(--warn); } .chip.bad { color:var(--bad); }
   .note { font-size:13px; color:var(--muted); margin-top:8px; }
   .note.alert { color:var(--warn); }
-  select, input[type=range] { font:inherit; background:var(--card2); color:var(--txt); border:0;
-           border-radius:10px; padding:8px; }
+  select { font:inherit; background:var(--card2); color:var(--txt); border:0; border-radius:10px; padding:8px; }
   details { margin:10px 0; } summary { color:var(--muted); cursor:pointer; }
   a { color:var(--accent); }
   .mini { font-size:12px; color:var(--muted); }
@@ -42,32 +39,36 @@
 </head>
 <body>
 <header>
-  <h1>🍼 Debbie's Pit-Stops — I-80</h1>
-  <div class="sub">NYC ⇄ Youngstown, OH · surfaces warm, baby-friendly stops near you when he wakes.</div>
+  <h1>🧭 Pitstops</h1>
+  <div class="sub">Baby-friendly places to stop near you, on the way to a destination.</div>
+
   <div class="row" style="margin-top:8px">
-    <button class="toggle active" id="dirW" onclick="setDir('W')">▶ Westbound (Dec 23)</button>
-    <button class="toggle" id="dirE" onclick="setDir('E')">◀ Eastbound (Dec 27)</button>
+    <input id="destin" type="text" placeholder="Destination (city, address, or place)">
+    <button onclick="setDest()">Set</button>
   </div>
-  <button id="woke" onclick="refresh(true)">👶 Baby just woke up — find a stop</button>
+  <div id="destbar" class="mini"></div>
+
+  <button id="woke" onclick="refresh()">👶 Baby just woke up — find a stop</button>
+
   <div class="row">
     <label class="mini">Reach within
-      <input type="range" id="win" min="8" max="30" value="15" oninput="winLbl();refresh()">
+      <input type="range" id="win" min="8" max="30" value="15" oninput="document.getElementById('winLbl').textContent=this.value;refresh()">
       <span id="winLbl">15</span> min</label>
-    <label class="mini"><input type="checkbox" id="live" onchange="refresh()"> also search live places (Google, with “open now”)</label>
     <label class="mini">Weather override:
-      <select id="wxov" onchange="refresh()" style="background:var(--card2);color:var(--txt);border:0;border-radius:10px;padding:6px">
+      <select id="wxov" onchange="refresh()">
         <option value="live">live</option>
         <option value="rain">raining</option>
         <option value="snow">snowing</option>
         <option value="cold">freezing</option>
       </select></label>
   </div>
+
   <div class="row">
-    <input id="keyin" type="password" placeholder="Google API key (stored on this device only)"
-           style="flex:1;min-width:160px;background:var(--card2);color:var(--txt);border:0;border-radius:10px;padding:8px">
+    <input id="keyin" type="password" placeholder="Google API key (stored on this device only)">
     <button onclick="saveKey()">Save key</button>
     <span id="keystat" class="mini"></span>
   </div>
+
   <div id="locbar" class="banner mod">📍 Getting your location…</div>
   <div id="measles"></div>
 </header>
@@ -75,106 +76,27 @@
 <div id="stops"></div>
 
 <details>
-  <summary>Not getting GPS? Set position manually / preview the route</summary>
+  <summary>Set position manually (testing / planning)</summary>
   <div class="row" style="margin-top:8px">
-    <select id="manual" onchange="setManual()">
-      <option value="">— pick a point on the route —</option>
-    </select>
+    <input id="posin" type="text" placeholder="A place to use as your current location">
+    <button onclick="setPosManual()">Use</button>
   </div>
-  <div class="mini" style="margin-top:6px">Geolocation needs HTTPS (works once this is on GitHub Pages).
-    Manual mode lets you test or plan from the couch.</div>
+  <div class="mini" style="margin-top:6px">Geolocation needs HTTPS (works on your hosted site). Manual mode lets you test or plan from anywhere.</div>
 </details>
 
 <details>
   <summary>About the data & the measles rule</summary>
   <div class="mini">
-    <p><b>Stops:</b> curated I-80 rest areas + Ohio Turnpike plazas (reliable, mostly 24/7) as the backbone,
-    plus optional live search via Google Places (with “open now”). Coordinates are approximate.</p>
-    <p><b>Weather:</b> live from Open-Meteo (no account needed). Cold/snow → the app favors a <i>brief indoor</i>
-    stop over lingering outside.</p>
-    <p><b>Measles overlay (snapshot ~Dec 2026):</b> PA is the US epicenter; death-confirmed counties on I-80
-    include Jefferson, Clinton, Centre & Montour. In a hotspot zone the app <b>down-ranks fully-enclosed,
-    crowded stops</b> (museums, libraries, indoor play, busy food courts) and prefers quick restroom-only or
-    outdoor-capable stops — a short in-and-out. <b>Re-check before you drive:</b>
-    <a href="https://www.health.pa.gov/topics/disease/measles/Pages/Measles.aspx" target="_blank">PA DOH</a> ·
-    <a href="https://www.cdc.gov/measles/data-research/index.html" target="_blank">CDC</a>.
-    Baby at 16 mo has had at most one MMR dose — not yet fully protected.</p>
+    <p><b>Stops:</b> live from Google Places (with “open now”), searched around your current location. Needs your Google key above.</p>
+    <p><b>Direction:</b> set a destination and the app only shows stops that keep you moving toward it (no backtracking). No destination → it shows the nearest options all around you.</p>
+    <p><b>Weather:</b> live from Open-Meteo (no account). Cold / snow / rain → the app favors a brief, covered stop and down-ranks uncovered outdoor spots.</p>
+    <p><b>Measles overlay (snapshot ~Dec 2026):</b> inside flagged outbreak hotspot zones the app <b>down-ranks fully-enclosed, crowded stops</b> (museums, libraries, indoor play, busy food courts) and prefers a quick restroom or outdoor-capable stop. Re-check before travel:
+    <a href="https://www.cdc.gov/measles/data-research/index.html" target="_blank">CDC</a>. A young baby may not be fully MMR-protected.</p>
   </div>
 </details>
 
 <script>
-/* ---------- CURATED STOP BACKBONE (approx coords; verify holiday hours) ---------- */
-// type: plaza|restarea|chain|attraction  | enclosed: true=fully indoor/crowded risk
-const STOPS = [
-  {name:"Delaware Water Gap Welcome Center", type:"restarea", lat:40.974, lon:-75.141, county:"Monroe PA",
-   amen:["restrooms","vending","pet area","info"], open24:true, enclosed:false},
-  {name:"Scotrun Rest Area (I-80 MM295)", type:"restarea", lat:41.05, lon:-75.30, county:"Monroe PA",
-   amen:["restrooms","vending","pet area"], open24:true, enclosed:false},
-  {name:"White Haven Rest Area (I-80 MM270)", type:"restarea", lat:41.06, lon:-75.78, county:"Luzerne PA",
-   amen:["restrooms","vending","pet area"], open24:true, enclosed:false},
-  {name:"Mifflinville Rest Area (I-80 MM246)", type:"restarea", lat:41.03, lon:-76.31, county:"Columbia PA",
-   amen:["restrooms","vending","picnic"], open24:true, enclosed:false},
-  {name:"Danville Rest Area (I-80 MM219)", type:"restarea", lat:40.96, lon:-76.61, county:"Montour PA",
-   amen:["restrooms","vending","pet area"], open24:true, enclosed:false},
-  {name:"Lamar / Lock Haven area (I-80 ~MM194)", type:"restarea", lat:41.02, lon:-77.53, county:"Clinton PA",
-   amen:["restrooms","vending","fuel+food off-exit"], open24:true, enclosed:false},
-  {name:"Snow Shoe Rest Area (I-80 MM146)", type:"restarea", lat:41.02, lon:-77.95, county:"Centre PA",
-   amen:["restrooms","vending","pet area"], open24:true, enclosed:false},
-  {name:"Emerickville/Brookville Rest Area (I-80 MM87)", type:"restarea", lat:41.13, lon:-79.00, county:"Jefferson PA",
-   amen:["restrooms","vending","pet area"], open24:true, enclosed:false},
-  {name:"Barkeyville Rest Area (I-80 MM30)", type:"restarea", lat:41.28, lon:-79.98, county:"Venango PA",
-   amen:["restrooms","vending","fuel+food off-exit"], open24:true, enclosed:false},
-  {name:"West Middlesex Welcome Center (I-80 MM1)", type:"restarea", lat:41.21, lon:-80.47, county:"Mercer PA",
-   amen:["restrooms","vending","info"], open24:true, enclosed:false},
-  {name:"Mahoning Valley Plaza (OH Tpk, WB)", type:"plaza", lat:40.93, lon:-80.60, county:"Mahoning OH",
-   amen:["food court","restrooms","Panera","DQ","pet area","fuel"], open24:true, enclosed:true},
-  {name:"Glacier Hills Plaza (OH Tpk, EB)", type:"plaza", lat:40.95, lon:-80.70, county:"Mahoning OH",
-   amen:["food court","restrooms","Panera","DQ","pet area","fuel"], open24:true, enclosed:true},
-];
-
-/* ---------- MEASLES HOTSPOT ZONES (snapshot Dec 2026; centroid + radius km) ---------- */
-const HOTSPOTS = [
-  {label:"Jefferson Co. PA (deaths)", lat:41.16, lon:-79.08, r:38, level:3},
-  {label:"Clinton Co. PA (death)",    lat:41.14, lon:-77.45, r:38, level:3},
-  {label:"Centre Co. PA (death)",     lat:40.92, lon:-77.80, r:48, level:3},
-  {label:"Montour Co. PA (death)",    lat:40.97, lon:-76.61, r:22, level:3},
-  {label:"Mifflin Co. PA (deaths)",   lat:40.60, lon:-77.57, r:32, level:3},
-  {label:"Lancaster Co. PA (deaths)", lat:40.04, lon:-76.30, r:42, level:3},
-  {label:"Columbia Co. PA (cases)",   lat:41.00, lon:-76.40, r:26, level:2},
-  {label:"Wayne Co. OH (death)",      lat:40.83, lon:-81.89, r:38, level:3},
-  {label:"Geauga Co. OH (cases)",     lat:41.50, lon:-81.10, r:32, level:3},
-  {label:"Mahoning/Youngstown OH",    lat:41.00, lon:-80.70, r:28, level:1},
-];
-
-let dir = 'W';           // travel direction
-let pos = null;          // {lat,lon}
-let watchId = null;
-
-function setDir(d){ dir=d; document.getElementById('dirW').classList.toggle('active',d==='W');
-  document.getElementById('dirE').classList.toggle('active',d==='E'); refresh(); }
-function winLbl(){ document.getElementById('winLbl').textContent=document.getElementById('win').value; }
-
-function km(a,b){ const R=6371,dLat=(b.lat-a.lat)*Math.PI/180,dLon=(b.lon-a.lon)*Math.PI/180,
-  la1=a.lat*Math.PI/180,la2=b.lat*Math.PI/180;
-  const h=Math.sin(dLat/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin(dLon/2)**2;
-  return 2*R*Math.asin(Math.sqrt(h)); }
-
-function measlesAt(p){ let worst=null;
-  for(const h of HOTSPOTS){ if(km(p,h)<=h.r){ if(!worst||h.level>worst.level) worst=h; } } return worst; }
-
-/* fetch current weather for many points in ONE Open-Meteo call */
-async function weatherFor(points){
-  if(!points.length) return [];
-  const la=points.map(p=>p.lat.toFixed(3)).join(','), lo=points.map(p=>p.lon.toFixed(3)).join(',');
-  const url=`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}`+
-            `&current=temperature_2m,precipitation,snowfall,weather_code&temperature_unit=fahrenheit&wind_speed_unit=mph`;
-  try{ const r=await fetch(url); const j=await r.json();
-    const arr=Array.isArray(j)?j:[j];
-    return arr.map(x=>x.current); }catch(e){ return points.map(()=>null); }
-}
-
-/* ---------- LIVE POI: Google Places (New) ---------- */
-// Google key is entered in-app and saved per-device in localStorage — never stored in this repo.
+/* ---------- Google key: entered in-app, saved per device, never in the repo ---------- */
 function getKey(){ return (localStorage.getItem('gkey')||'').trim(); }
 (function(){ const u=new URL(location.href), k=u.searchParams.get('key');
   if(k){ localStorage.setItem('gkey', k.trim()); u.searchParams.delete('key'); history.replaceState({},'',u.toString()); } })();
@@ -182,10 +104,10 @@ function keyStat(){ const el=document.getElementById('keystat'); if(el) el.textC
 function saveKey(){ const i=document.getElementById('keyin'), v=(i.value||'').trim();
   if(v) localStorage.setItem('gkey', v); else localStorage.removeItem('gkey');
   _gplaces=null;
-  if(window.google&&google.maps){ location.reload(); return; } // a changed key needs a fresh library load
-  keyStat(); if(typeof refresh==='function') refresh(); }
-let liveCount=null, liveErr=false, liveSrc="";
+  if(window.google&&google.maps){ location.reload(); return; }
+  keyStat(); refresh(); }
 
+/* ---------- Google Places (New) loader ---------- */
 let _gplaces=null;
 async function ensureGoogle(){
   const key=getKey(); if(!key) return null;
@@ -195,7 +117,18 @@ async function ensureGoogle(){
   if(!_gplaces) _gplaces = await google.maps.importLibrary("places");
   return _gplaces;
 }
+function _coord(loc){ return {lat: typeof loc.lat==='function'?loc.lat():loc.lat, lon: typeof loc.lng==='function'?loc.lng():loc.lng}; }
 
+/* geocode a free-text place via Places Text Search (New) — no extra API needed */
+async function geocode(q){
+  const {Place}=await ensureGoogle();
+  const {places}=await Place.searchByText({textQuery:q, fields:["location","displayName"], maxResultCount:1});
+  if(!places||!places.length) return null;
+  const c=_coord(places[0].location); return {lat:c.lat, lon:c.lon, name:places[0].displayName||q};
+}
+
+/* nearby stops via Places searchNearby (New), with "open now" */
+let liveCount=null, liveErr=false, liveSrc="";
 async function googleStops(p){
   const {Place,SearchNearbyRankPreference}=await ensureGoogle();
   const {places}=await Place.searchNearby({
@@ -205,117 +138,137 @@ async function googleStops(p){
                    "park","tourist_attraction","supermarket","convenience_store"],
     maxResultCount:20, rankPreference:SearchNearbyRankPreference.DISTANCE });
   const out=await Promise.all((places||[]).map(async pl=>{
-    const loc=pl.location, lat=typeof loc.lat==='function'?loc.lat():loc.lat,
-          lon=typeof loc.lng==='function'?loc.lng():loc.lng, types=pl.types||[];
+    const c=_coord(pl.location), types=pl.types||[];
     let open=null; try{ open=await pl.isOpen(); }catch(e){}
     const has=(...t)=>t.some(x=>types.includes(x));
     let type='chain', enclosed=true;
     if(has('library','museum','tourist_attraction')){type='attraction';}
     else if(has('park','playground')){type='outdoor';enclosed=false;}
     else if(has('gas_station','rest_stop')){type=has('rest_stop')?'restarea':'chain';enclosed=false;}
-    return {name:pl.displayName||'Place',type,lat,lon,county:'(live)',placeId:pl.id,
-            amen:types.slice(0,3).map(t=>t.replace(/_/g,' ')),open24:false,openNow:open,enclosed,live:true};
+    return {name:pl.displayName||'Place',type,lat:c.lat,lon:c.lon,placeId:pl.id,
+            amen:types.slice(0,3).map(t=>t.replace(/_/g,' ')),openNow:open,enclosed,live:true};
   }));
   liveCount=out.length; return out;
 }
 
+/* ---------- MEASLES HOTSPOT ZONES (snapshot Dec 2026; centroid + radius km) ---------- */
+const HOTSPOTS = [
+  {label:"Jefferson Co. PA", lat:41.16, lon:-79.08, r:38, level:3},
+  {label:"Clinton Co. PA",   lat:41.14, lon:-77.45, r:38, level:3},
+  {label:"Centre Co. PA",    lat:40.92, lon:-77.80, r:48, level:3},
+  {label:"Montour Co. PA",   lat:40.97, lon:-76.61, r:22, level:3},
+  {label:"Mifflin Co. PA",   lat:40.60, lon:-77.57, r:32, level:3},
+  {label:"Lancaster Co. PA", lat:40.04, lon:-76.30, r:42, level:3},
+  {label:"Columbia Co. PA",  lat:41.00, lon:-76.40, r:26, level:2},
+  {label:"Wayne Co. OH",     lat:40.83, lon:-81.89, r:38, level:3},
+  {label:"Geauga Co. OH",    lat:41.50, lon:-81.10, r:32, level:3},
+  {label:"Mahoning/Youngstown OH", lat:41.00, lon:-80.70, r:28, level:1},
+];
 
-function aheadOf(p,s){ // crude "is this stop ahead in travel direction?" using longitude along I-80
-  const dLon = s.lon - p.lon;
-  if(dir==='W') return dLon < 0.03;   // further west (more negative lon)
-  return dLon > -0.03;                // eastbound: further east
+let dest=null, pos=null, watchId=null;
+
+function km(a,b){ const R=6371,dLat=(b.lat-a.lat)*Math.PI/180,dLon=(b.lon-a.lon)*Math.PI/180,
+  la1=a.lat*Math.PI/180,la2=b.lat*Math.PI/180;
+  const h=Math.sin(dLat/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h)); }
+function measlesAt(p){ let w=null; for(const h of HOTSPOTS){ if(km(p,h)<=h.r){ if(!w||h.level>w.level) w=h; } } return w; }
+function aheadOf(p,s){ if(!dest) return true; return km(s,dest) <= km(p,dest) + 0.5; }  // progress toward destination
+
+async function weatherFor(points){
+  if(!points.length) return [];
+  const la=points.map(p=>p.lat.toFixed(3)).join(','), lo=points.map(p=>p.lon.toFixed(3)).join(',');
+  const url=`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}`+
+            `&current=temperature_2m,precipitation,snowfall,weather_code&temperature_unit=fahrenheit`;
+  try{ const r=await fetch(url); const j=await r.json(); const arr=Array.isArray(j)?j:[j]; return arr.map(x=>x.current); }
+  catch(e){ return points.map(()=>null); }
 }
 
-async function refresh(urgent){
-  const stopsEl=document.getElementById('stops');
-  if(!pos){ stopsEl.innerHTML='<div class="card">Waiting for a location… use manual mode below if GPS is blocked.</div>'; return; }
+async function setDest(){
+  const q=document.getElementById('destin').value.trim(), bar=document.getElementById('destbar');
+  if(!q){ dest=null; bar.textContent=''; refresh(); return; }
+  if(!getKey()){ bar.textContent='enter your Google key first'; return; }
+  bar.textContent='finding “'+q+'”…';
+  try{ dest=await geocode(q); bar.textContent = dest? '🎯 Destination: '+dest.name : 'destination not found'; }
+  catch(e){ bar.textContent='lookup failed — check key / Places API'; console.warn(e); }
+  refresh();
+}
+async function setPosManual(){
+  const q=document.getElementById('posin').value.trim(); if(!q) return;
+  if(!getKey()){ document.getElementById('locbar').innerHTML='📍 enter your Google key first'; return; }
+  try{ const g=await geocode(q); if(g){ pos={lat:g.lat,lon:g.lon}; if(watchId)navigator.geolocation.clearWatch(watchId);
+    document.getElementById('locbar').className='banner mod'; document.getElementById('locbar').innerHTML='📍 Manual: '+g.name; refresh(); } }
+  catch(e){ console.warn(e); }
+}
 
-  // measles banner for CURRENT location
-  const mz=measlesAt(pos); const mEl=document.getElementById('measles');
+async function refresh(){
+  const stopsEl=document.getElementById('stops');
+  if(!pos){ stopsEl.innerHTML='<div class="card">Waiting for your location… set it manually below if GPS is blocked.</div>'; return; }
+
+  const mz=measlesAt(pos), mEl=document.getElementById('measles');
   if(mz&&mz.level>=3){ mEl.className='banner hot'; mEl.innerHTML=`🦠 <b>Measles hotspot zone</b> (${mz.label}). Prefer a quick restroom or outdoor break — avoid museums/libraries/indoor play & crowded food courts here.`; }
   else if(mz&&mz.level>=1){ mEl.className='banner mod'; mEl.innerHTML=`🦠 Elevated measles area (${mz.label}). Keep indoor stops short & less crowded.`; }
-  else { mEl.className='banner ok'; mEl.innerHTML='🦠 No measles hotspot flagged at your spot (still PA/OH outbreak region — keep it brief).'; }
+  else { mEl.className=''; mEl.innerHTML=''; }
 
-  const winMin=+document.getElementById('win').value;
-  const SPEED=62; // mph highway estimate
-  let pool = STOPS.slice();
-  if(document.getElementById('live').checked && getKey()){
-    liveErr=false; liveSrc="Google";
-    try{ pool = pool.concat(await googleStops(pos) || []); }
-    catch(e){ liveErr=true; liveCount=0; console.warn("Google Places error:", e); }
-  }
+  const winMin=+document.getElementById('win').value, SPEED=55;
+  liveErr=false; liveCount=null; let pool=[];
+  if(getKey()){ try{ pool=await googleStops(pos)||[]; liveSrc="Google"; }
+                catch(e){ liveErr=true; liveCount=0; console.warn("Google Places error:",e); } }
 
-  // score + filter
-  let cand = pool.map(s=>{
-    const d=km(pos,s); const miles=d*0.621371; const eta=Math.round(miles/SPEED*60);
-    return {...s, miles, eta, ahead:aheadOf(pos,s), mz:measlesAt(s)};
-    // keep stops that are ahead OR simply close by (reactive "nearest now"); drop only the exact spot
-  }).filter(s=> (s.ahead || s.miles<=5) && s.miles>0.15 && s.eta<=Math.max(winMin+6,25));
+  let cand = pool.map(s=>{ const d=km(pos,s), miles=d*0.621371, eta=Math.round(miles/SPEED*60);
+      return {...s, miles, eta, ahead:aheadOf(pos,s), mz:measlesAt(s)}; })
+    .filter(s=> (s.ahead || s.miles<=5) && s.miles>0.15 && s.eta<=Math.max(winMin+6,25));
+  cand.sort((a,b)=>a.eta-b.eta); cand=cand.slice(0,8);
 
-  cand.sort((a,b)=>a.eta-b.eta);
-  cand=cand.slice(0,8);
-  const wx=await weatherFor(cand);
-  cand.forEach((s,i)=>s.wx=wx[i]);
-  const ov=document.getElementById('wxov').value;      // weather test override
-  if(ov!=='live'){ const fake={
-      rain:{temperature_2m:45,precipitation:3,snowfall:0,weather_code:63},
+  const wx=await weatherFor(cand); cand.forEach((s,i)=>s.wx=wx[i]);
+  const ov=document.getElementById('wxov').value;
+  if(ov!=='live'){ const fake={ rain:{temperature_2m:45,precipitation:3,snowfall:0,weather_code:63},
       snow:{temperature_2m:28,precipitation:2,snowfall:2,weather_code:73},
       cold:{temperature_2m:20,precipitation:0,snowfall:0,weather_code:0}}[ov];
     cand.forEach(s=>s.wx=fake); }
 
-  // suitability scoring (lower eta best; penalize enclosed-in-hotspot; penalize outdoor-in-freezing)
   cand.forEach(s=>{
     let sc=100 - s.eta*2;
     const cold = s.wx && s.wx.temperature_2m<=34;
     const snow = s.wx && (s.wx.snowfall>0 || [71,73,75,77,85,86].includes(s.wx.weather_code));
     const rain = s.wx && !snow && (s.wx.precipitation>0 || [51,53,55,61,63,65,80,81,82,95,96,99].includes(s.wx.weather_code));
     const hot = s.mz && s.mz.level>=3;
-    if(hot && s.enclosed) sc-=45;            // crowded indoor in a hotspot: avoid
-    if(hot && s.type==='attraction') sc-=55; // museum/library in hotspot: avoid
-    if(cold && s.type==='outdoor') sc-=35;   // playground when freezing: bad
-    if(s.type==='restarea') sc+=8;           // quick in-and-out, semi-open
-    if(s.type==='plaza') sc+=6;              // reliable but enclosed
-    if(s.open24) sc+=6;
+    if(hot && s.enclosed) sc-=45;
+    if(hot && s.type==='attraction') sc-=55;
+    if((rain||snow) && s.type==='outdoor') sc-=40;
+    if(cold && s.type==='outdoor') sc-=35;
+    if(s.type==='restarea') sc+=8;
     if(snow) sc-=6;
-    if((rain||snow) && s.type==='outdoor') sc-=40;   // uncovered outdoor is no good in rain/snow
-    if(s.openNow===false) sc-=40;            // confirmed closed right now: deprioritize
+    if(s.openNow===false) sc-=40;
     if(s.openNow===true) sc+=4;
     s.score=sc; s.cold=cold; s.snow=snow; s.rain=rain;
   });
   cand.sort((a,b)=> (a.eta-b.eta) || (b.score-a.score));
 
   let liveNote='';
-  if(document.getElementById('live').checked){
-    liveNote = !getKey()
-      ? `<div class="mini" style="margin:4px 0 2px">🔑 enter your Google key below to turn on live places</div>`
-      : `<div class="mini" style="margin:4px 0 2px">🛰 ${liveSrc||'live'}: ${liveErr?'search failed — check key / see console':(liveCount!=null?liveCount+' nearby places found':'…')}</div>`;
-  }
-  stopsEl.innerHTML = liveNote + (cand.length? cand.map(card).join('') :
-    '<div class="card">No stop within range. Widen the time window, flip direction, or enable live search.</div>');
+  if(!getKey()) liveNote=`<div class="mini" style="margin:4px 0 2px">🔑 enter your Google key above to load places</div>`;
+  else liveNote=`<div class="mini" style="margin:4px 0 2px">🛰 ${liveSrc||'live'}: ${liveErr?'search failed — check key / see console':(liveCount!=null?liveCount+' nearby places found':'…')}</div>`;
+  stopsEl.innerHTML = liveNote + (cand.length ? cand.map(card).join('')
+    : `<div class="card">No stop in range${dest?' toward your destination':''}. Widen the time window${dest?', or clear the destination':''}.</div>`);
 }
 
 function card(s){
-  const tIcon={restarea:"🚻",plaza:"🍔",chain:"☕",attraction:"📚",outdoor:"🛝"}[s.type]||"📍";
+  const tIcon={restarea:"🚻",chain:"☕",attraction:"📚",outdoor:"🛝"}[s.type]||"📍";
   const hot = s.mz && s.mz.level>=3;
-  const wx=s.wx; const temp=wx?Math.round(wx.temperature_2m)+"°F":"—";
+  const wx=s.wx, temp=wx?Math.round(wx.temperature_2m)+"°F":"—";
   const chips=[];
   chips.push(`<span class="chip ${s.cold||s.rain?'warn':''}">🌡 ${temp}${s.snow?' ❄️':''}${s.rain?' 🌧':''}</span>`);
-  if(s.open24) chips.push('<span class="chip good">open 24h</span>');
   if(s.openNow===true) chips.push('<span class="chip good">open now</span>');
   else if(s.openNow===false) chips.push('<span class="chip bad">closed now</span>');
   (s.amen||[]).slice(0,4).forEach(a=>chips.push(`<span class="chip">${a}</span>`));
-  // measles-aware advice line
   let advice='';
   if(hot && (s.enclosed||s.type==='attraction'))
-    advice=`<div class="note alert">⚠️ In a measles hotspot (${s.mz.label}). This is a fully-indoor/crowded stop — use only if needed, mask the adults, keep it to a few minutes.</div>`;
+    advice=`<div class="note alert">⚠️ In a measles hotspot (${s.mz.label}). Fully-indoor/crowded — use only if needed, mask the adults, keep it brief.</div>`;
   else if(hot)
     advice=`<div class="note alert">🦠 Hotspot zone — fine for a quick restroom/outdoor break; don't linger inside.</div>`;
   else if(s.rain && s.type==='outdoor')
     advice=`<div class="note alert">🌧 Raining — skip uncovered outdoor spots; pick something covered/indoor.</div>`;
   else if(s.cold && s.type==='outdoor')
-    advice=`<div class="note alert">🥶 It's freezing here — an outdoor spot may not work for long.</div>`;
-  else if(s.cold)
-    advice=`<div class="note">Cold out — a quick warm indoor break (restroom + changing) is the move.</div>`;
+    advice=`<div class="note alert">🥶 Freezing — an outdoor spot may not work for long.</div>`;
   const mapUrl = s.placeId
     ? `https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}&query_place_id=${encodeURIComponent(s.placeId)}`
     : `https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`;
@@ -323,8 +276,7 @@ function card(s){
     <div class="row" style="justify-content:space-between">
       <h3>${tIcon} ${s.name}</h3><span class="eta">${s.eta} min</span>
     </div>
-    <div class="mini">${s.miles.toFixed(0)} mi · ${s.county}${s.live?' · live':''} ·
-      <a href="${mapUrl}" target="_blank">open in Maps →</a></div>
+    <div class="mini">${s.miles.toFixed(0)} mi${s.live?' · live':''} · <a href="${mapUrl}" target="_blank">open in Maps →</a></div>
     <div class="chips">${chips.join('')}</div>
     ${advice}
   </div>`;
@@ -333,24 +285,13 @@ function card(s){
 /* ---------- location ---------- */
 function onPos(p){ pos={lat:p.coords.latitude,lon:p.coords.longitude};
   document.getElementById('locbar').className='banner ok';
-  document.getElementById('locbar').innerHTML=`📍 ${pos.lat.toFixed(3)}, ${pos.lon.toFixed(3)} · tracking`;
-  refresh(); }
+  document.getElementById('locbar').innerHTML=`📍 ${pos.lat.toFixed(3)}, ${pos.lon.toFixed(3)} · tracking`; refresh(); }
 function onErr(){ document.getElementById('locbar').className='banner mod';
-  document.getElementById('locbar').innerHTML='📍 GPS unavailable — use “Set position manually” below.'; }
+  document.getElementById('locbar').innerHTML='📍 GPS unavailable — set your position manually below.'; }
 if(navigator.geolocation){ watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:15000,timeout:12000}); }
 else onErr();
 
-// manual waypoints = curated stops + destination
-const WP=[{name:"Lincoln Tunnel (NJ side)",lat:40.7672,lon:-74.0243}, ...STOPS.map(s=>({name:s.name,lat:s.lat,lon:s.lon})),
-          {name:"Youngstown, OH",lat:41.0998,lon:-80.6495}];
-const sel=document.getElementById('manual');
-WP.forEach((w,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=w.name; sel.appendChild(o); });
-function setManual(){ const i=sel.value; if(i==='')return; pos={lat:WP[i].lat,lon:WP[i].lon};
-  if(watchId)navigator.geolocation.clearWatch(watchId);
-  document.getElementById('locbar').className='banner mod';
-  document.getElementById('locbar').innerHTML=`📍 Manual: ${WP[i].name}`; refresh(); }
-
-keyStat();  // show whether a key is saved on this device
+keyStat();
 </script>
 </body>
 </html>
