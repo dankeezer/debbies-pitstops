@@ -54,7 +54,13 @@
     <label class="mini">Reach within
       <input type="range" id="win" min="8" max="30" value="15" oninput="winLbl();refresh()">
       <span id="winLbl">15</span> min</label>
-    <label class="mini"><input type="checkbox" id="live" onchange="refresh()"> also search live map (OSM)</label>
+    <label class="mini"><input type="checkbox" id="live" onchange="refresh()"> also search live places (Google, with “open now”)</label>
+  </div>
+  <div class="row">
+    <input id="keyin" type="password" placeholder="Google API key (stored on this device only)"
+           style="flex:1;min-width:160px;background:var(--card2);color:var(--txt);border:0;border-radius:10px;padding:8px">
+    <button onclick="saveKey()">Save key</button>
+    <span id="keystat" class="mini"></span>
   </div>
   <div id="locbar" class="banner mod">📍 Getting your location…</div>
   <div id="measles"></div>
@@ -77,7 +83,7 @@
   <summary>About the data & the measles rule</summary>
   <div class="mini">
     <p><b>Stops:</b> curated I-80 rest areas + Ohio Turnpike plazas (reliable, mostly 24/7) as the backbone,
-    plus optional live map search (OpenStreetMap/Overpass). Coordinates are approximate.</p>
+    plus optional live search via Google Places (with “open now”). Coordinates are approximate.</p>
     <p><b>Weather:</b> live from Open-Meteo (no account needed). Cold/snow → the app favors a <i>brief indoor</i>
     stop over lingering outside.</p>
     <p><b>Measles overlay (snapshot ~Dec 2026):</b> PA is the US epicenter; death-confirmed counties on I-80
@@ -161,41 +167,52 @@ async function weatherFor(points){
     return arr.map(x=>x.current); }catch(e){ return points.map(()=>null); }
 }
 
-/* optional live POI from OpenStreetMap (Overpass) near current pos */
-let liveCount=null, liveErr=false;
-async function liveStops(p){
-  liveErr=false; const r=16000;
-  // nwr = node/way/relation (many POIs are building polygons, not nodes)
-  const q=`[out:json][timeout:25];(
-    nwr(around:${r},${p.lat},${p.lon})[highway=rest_area];
-    nwr(around:${r},${p.lat},${p.lon})[amenity=toilets];
-    nwr(around:${r},${p.lat},${p.lon})[amenity~"^(cafe|fast_food|restaurant)$"];
-    nwr(around:${r},${p.lat},${p.lon})[amenity=library];
-    nwr(around:${r},${p.lat},${p.lon})[amenity=fuel];
-    nwr(around:${r},${p.lat},${p.lon})[shop=convenience];
-    nwr(around:${r},${p.lat},${p.lon})[leisure=playground];
-  );out center 80;`;
-  try{
-    const res=await fetch("https://overpass-api.de/api/interpreter",
-      {method:"POST",body:"data="+encodeURIComponent(q)});
-    const j=await res.json();
-    const out=(j.elements||[]).map(e=>{
-      const lat=e.lat??(e.center&&e.center.lat), lon=e.lon??(e.center&&e.center.lon);
-      if(lat==null) return null;
-      const t=e.tags||{}; const kind=t.amenity||t.leisure||t.shop||t.highway;
-      return {
-        name:t.name||({toilets:"Public restroom",playground:"Playground",fuel:"Gas station",
-                       convenience:"Convenience store"}[kind]||"Stop"),
-        type: t.amenity==='library'?'attraction' : t.highway==='rest_area'?'restarea' :
-              t.leisure==='playground'?'outdoor' : 'chain',
-        lat, lon, county:"(live)", amen:[kind].filter(Boolean),
-        open24:/24\s*\/\s*7/.test(t.opening_hours||''),
-        enclosed:['library','fast_food','cafe','restaurant','convenience'].includes(kind),
-        oh:t.opening_hours, live:true };
-    }).filter(Boolean);
-    liveCount=out.length; return out;
-  }catch(e){ liveErr=true; liveCount=0; return []; }
+/* ---------- LIVE POI: Google Places (New) ---------- */
+// Google key is entered in-app and saved per-device in localStorage — never stored in this repo.
+function getKey(){ return (localStorage.getItem('gkey')||'').trim(); }
+(function(){ const u=new URL(location.href), k=u.searchParams.get('key');
+  if(k){ localStorage.setItem('gkey', k.trim()); u.searchParams.delete('key'); history.replaceState({},'',u.toString()); } })();
+function keyStat(){ const el=document.getElementById('keystat'); if(el) el.textContent=getKey()?'key saved on this device ✓':'no key — live search off'; const i=document.getElementById('keyin'); if(i) i.value=''; }
+function saveKey(){ const i=document.getElementById('keyin'), v=(i.value||'').trim();
+  if(v) localStorage.setItem('gkey', v); else localStorage.removeItem('gkey');
+  _gplaces=null;
+  if(window.google&&google.maps){ location.reload(); return; } // a changed key needs a fresh library load
+  keyStat(); if(typeof refresh==='function') refresh(); }
+let liveCount=null, liveErr=false, liveSrc="";
+
+let _gplaces=null;
+async function ensureGoogle(){
+  const key=getKey(); if(!key) return null;
+  if(!(window.google&&google.maps&&google.maps.importLibrary)){
+    ((g)=>{var h,a,k,p="The Google Maps JavaScript API",c="google",l="importLibrary",q="__ib__",m=document,b=window;b=b[c]||(b[c]={});var d=b.maps||(b.maps={}),r=new Set,e=new URLSearchParams,u=()=>h||(h=new Promise(async(f,n)=>{await(a=m.createElement("script"));e.set("libraries",[...r]+"");for(k in g)e.set(k.replace(/[A-Z]/g,t=>"_"+t[0].toLowerCase()),g[k]);e.set("callback",c+".maps."+q);a.src=`https://maps.${c}apis.com/maps/api/js?`+e;d[q]=f;a.onerror=()=>h=n(Error(p+" could not load."));a.nonce=m.querySelector("script[nonce]")?.nonce||"";m.head.append(a)}));d[l]?console.warn(p+" only loads once. Ignoring:",g):d[l]=(f,...n)=>r.add(f)&&u().then(()=>d[l](f,...n))})({key:key,v:"weekly"});
+  }
+  if(!_gplaces) _gplaces = await google.maps.importLibrary("places");
+  return _gplaces;
 }
+
+async function googleStops(p){
+  const {Place,SearchNearbyRankPreference}=await ensureGoogle();
+  const {places}=await Place.searchNearby({
+    fields:["displayName","location","types","businessStatus","regularOpeningHours","utcOffsetMinutes"],
+    locationRestriction:{center:{lat:p.lat,lng:p.lon},radius:16000},
+    includedTypes:["restaurant","cafe","fast_food_restaurant","gas_station","library",
+                   "park","tourist_attraction","supermarket","convenience_store"],
+    maxResultCount:20, rankPreference:SearchNearbyRankPreference.DISTANCE });
+  const out=await Promise.all((places||[]).map(async pl=>{
+    const loc=pl.location, lat=typeof loc.lat==='function'?loc.lat():loc.lat,
+          lon=typeof loc.lng==='function'?loc.lng():loc.lng, types=pl.types||[];
+    let open=null; try{ open=await pl.isOpen(); }catch(e){}
+    const has=(...t)=>t.some(x=>types.includes(x));
+    let type='chain', enclosed=true;
+    if(has('library','museum','tourist_attraction')){type='attraction';}
+    else if(has('park','playground')){type='outdoor';enclosed=false;}
+    else if(has('gas_station','rest_stop')){type=has('rest_stop')?'restarea':'chain';enclosed=false;}
+    return {name:pl.displayName||'Place',type,lat,lon,county:'(live)',
+            amen:types.slice(0,3).map(t=>t.replace(/_/g,' ')),open24:false,openNow:open,enclosed,live:true};
+  }));
+  liveCount=out.length; return out;
+}
+
 
 function aheadOf(p,s){ // crude "is this stop ahead in travel direction?" using longitude along I-80
   const dLon = s.lon - p.lon;
@@ -216,7 +233,11 @@ async function refresh(urgent){
   const winMin=+document.getElementById('win').value;
   const SPEED=62; // mph highway estimate
   let pool = STOPS.slice();
-  if(document.getElementById('live').checked){ pool = pool.concat(await liveStops(pos)); }
+  if(document.getElementById('live').checked && getKey()){
+    liveErr=false; liveSrc="Google";
+    try{ pool = pool.concat(await googleStops(pos) || []); }
+    catch(e){ liveErr=true; liveCount=0; console.warn("Google Places error:", e); }
+  }
 
   // score + filter
   let cand = pool.map(s=>{
@@ -243,13 +264,18 @@ async function refresh(urgent){
     if(s.type==='plaza') sc+=6;              // reliable but enclosed
     if(s.open24) sc+=6;
     if(snow) sc-=6;
+    if(s.openNow===false) sc-=40;            // confirmed closed right now: deprioritize
+    if(s.openNow===true) sc+=4;
     s.score=sc; s.cold=cold; s.snow=snow;
   });
   cand.sort((a,b)=> (a.eta-b.eta) || (b.score-a.score));
 
-  const liveNote = document.getElementById('live').checked
-    ? `<div class="mini" style="margin:4px 0 2px">🛰 live map: ${liveErr?'search failed — Overpass busy, toggle it again':(liveCount!=null?liveCount+' nearby places found':'…')}</div>`
-    : '';
+  let liveNote='';
+  if(document.getElementById('live').checked){
+    liveNote = !getKey()
+      ? `<div class="mini" style="margin:4px 0 2px">🔑 enter your Google key below to turn on live places</div>`
+      : `<div class="mini" style="margin:4px 0 2px">🛰 ${liveSrc||'live'}: ${liveErr?'search failed — check key / see console':(liveCount!=null?liveCount+' nearby places found':'…')}</div>`;
+  }
   stopsEl.innerHTML = liveNote + (cand.length? cand.map(card).join('') :
     '<div class="card">No stop within range. Widen the time window, flip direction, or enable live search.</div>');
 }
@@ -261,6 +287,8 @@ function card(s){
   const chips=[];
   chips.push(`<span class="chip ${s.cold?'warn':''}">🌡 ${temp}${s.snow?' ❄️':''}</span>`);
   if(s.open24) chips.push('<span class="chip good">open 24h</span>');
+  if(s.openNow===true) chips.push('<span class="chip good">open now</span>');
+  else if(s.openNow===false) chips.push('<span class="chip bad">closed now</span>');
   (s.amen||[]).slice(0,4).forEach(a=>chips.push(`<span class="chip">${a}</span>`));
   // measles-aware advice line
   let advice='';
@@ -303,6 +331,8 @@ function setManual(){ const i=sel.value; if(i==='')return; pos={lat:WP[i].lat,lo
   if(watchId)navigator.geolocation.clearWatch(watchId);
   document.getElementById('locbar').className='banner mod';
   document.getElementById('locbar').innerHTML=`📍 Manual: ${WP[i].name}`; refresh(); }
+
+keyStat();  // show whether a key is saved on this device
 </script>
 </body>
 </html>
