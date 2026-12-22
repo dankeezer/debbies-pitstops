@@ -55,6 +55,13 @@
       <input type="range" id="win" min="8" max="30" value="15" oninput="winLbl();refresh()">
       <span id="winLbl">15</span> min</label>
     <label class="mini"><input type="checkbox" id="live" onchange="refresh()"> also search live places (Google, with “open now”)</label>
+    <label class="mini">Weather:
+      <select id="wxov" onchange="refresh()" style="background:var(--card2);color:var(--txt);border:0;border-radius:10px;padding:6px">
+        <option value="live">live</option>
+        <option value="rain">test: raining</option>
+        <option value="snow">test: snowing</option>
+        <option value="cold">test: freezing</option>
+      </select></label>
   </div>
   <div class="row">
     <input id="keyin" type="password" placeholder="Google API key (stored on this device only)"
@@ -250,12 +257,19 @@ async function refresh(urgent){
   cand=cand.slice(0,8);
   const wx=await weatherFor(cand);
   cand.forEach((s,i)=>s.wx=wx[i]);
+  const ov=document.getElementById('wxov').value;      // weather test override
+  if(ov!=='live'){ const fake={
+      rain:{temperature_2m:45,precipitation:3,snowfall:0,weather_code:63},
+      snow:{temperature_2m:28,precipitation:2,snowfall:2,weather_code:73},
+      cold:{temperature_2m:20,precipitation:0,snowfall:0,weather_code:0}}[ov];
+    cand.forEach(s=>s.wx=fake); }
 
   // suitability scoring (lower eta best; penalize enclosed-in-hotspot; penalize outdoor-in-freezing)
   cand.forEach(s=>{
     let sc=100 - s.eta*2;
     const cold = s.wx && s.wx.temperature_2m<=34;
     const snow = s.wx && (s.wx.snowfall>0 || [71,73,75,77,85,86].includes(s.wx.weather_code));
+    const rain = s.wx && !snow && (s.wx.precipitation>0 || [51,53,55,61,63,65,80,81,82,95,96,99].includes(s.wx.weather_code));
     const hot = s.mz && s.mz.level>=3;
     if(hot && s.enclosed) sc-=45;            // crowded indoor in a hotspot: avoid
     if(hot && s.type==='attraction') sc-=55; // museum/library in hotspot: avoid
@@ -264,9 +278,10 @@ async function refresh(urgent){
     if(s.type==='plaza') sc+=6;              // reliable but enclosed
     if(s.open24) sc+=6;
     if(snow) sc-=6;
+    if((rain||snow) && s.type==='outdoor') sc-=40;   // uncovered outdoor is no good in rain/snow
     if(s.openNow===false) sc-=40;            // confirmed closed right now: deprioritize
     if(s.openNow===true) sc+=4;
-    s.score=sc; s.cold=cold; s.snow=snow;
+    s.score=sc; s.cold=cold; s.snow=snow; s.rain=rain;
   });
   cand.sort((a,b)=> (a.eta-b.eta) || (b.score-a.score));
 
@@ -285,7 +300,7 @@ function card(s){
   const hot = s.mz && s.mz.level>=3;
   const wx=s.wx; const temp=wx?Math.round(wx.temperature_2m)+"°F":"—";
   const chips=[];
-  chips.push(`<span class="chip ${s.cold?'warn':''}">🌡 ${temp}${s.snow?' ❄️':''}</span>`);
+  chips.push(`<span class="chip ${s.cold||s.rain?'warn':''}">🌡 ${temp}${s.snow?' ❄️':''}${s.rain?' 🌧':''}</span>`);
   if(s.open24) chips.push('<span class="chip good">open 24h</span>');
   if(s.openNow===true) chips.push('<span class="chip good">open now</span>');
   else if(s.openNow===false) chips.push('<span class="chip bad">closed now</span>');
@@ -296,6 +311,8 @@ function card(s){
     advice=`<div class="note alert">⚠️ In a measles hotspot (${s.mz.label}). This is a fully-indoor/crowded stop — use only if needed, mask the adults, keep it to a few minutes.</div>`;
   else if(hot)
     advice=`<div class="note alert">🦠 Hotspot zone — fine for a quick restroom/outdoor break; don't linger inside.</div>`;
+  else if(s.rain && s.type==='outdoor')
+    advice=`<div class="note alert">🌧 Raining — skip uncovered outdoor spots; pick something covered/indoor.</div>`;
   else if(s.cold && s.type==='outdoor')
     advice=`<div class="note alert">🥶 It's freezing here — an outdoor spot may not work for long.</div>`;
   else if(s.cold)
