@@ -1,4 +1,4 @@
-# Nap Pit-Stops — NYC ⇄ Canfield (I-80)
+# Debbie's Pit-Stops — NYC ⇄ Canfield (I-80)
 
 One-page web app: finds baby-friendly stops near your live location while driving I-80,
 cross-referenced with weather and the 2026 measles outbreak. No backend, no API keys.
@@ -10,10 +10,10 @@ Browser **geolocation requires HTTPS**. Opening `index.html` from your disk (`fi
 Host it (GitHub Pages or Netlify) to get an HTTPS URL. Manual-position mode works anywhere for testing.
 
 ## Deploy to GitHub Pages (~2 min)
-1. Create a new **public** repo, e.g. `nap-pitstops`.
+1. Create a new **public** repo, e.g. `debbies-pitstops`.
 2. Upload `index.html` (drag-drop in the GitHub web UI → "commit").
 3. Repo **Settings → Pages → Build and deployment → Source: Deploy from a branch → `main` / root → Save.**
-4. Wait ~1 min; your URL is `https://<username>.github.io/nap-pitstops/`.
+4. Wait ~1 min; your URL is `https://<username>.github.io/debbies-pitstops/`.
 5. Open it on each phone, allow Location, and pin it to the home screen.
 
 ## Even faster: Netlify Drop
