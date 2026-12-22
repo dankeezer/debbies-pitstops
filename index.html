@@ -54,12 +54,12 @@
       <input type="range" id="win" min="8" max="30" value="15" oninput="winLbl();refresh()">
       <span id="winLbl">15</span> min</label>
     <label class="mini"><input type="checkbox" id="live" onchange="refresh()"> also search live places (Google, with “open now”)</label>
-    <label class="mini">Weather:
+    <label class="mini">Weather override:
       <select id="wxov" onchange="refresh()" style="background:var(--card2);color:var(--txt);border:0;border-radius:10px;padding:6px">
         <option value="live">live</option>
-        <option value="rain">test: raining</option>
-        <option value="snow">test: snowing</option>
-        <option value="cold">test: freezing</option>
+        <option value="rain">raining</option>
+        <option value="snow">snowing</option>
+        <option value="cold">freezing</option>
       </select></label>
   </div>
   <div class="row">
@@ -199,7 +199,7 @@ async function ensureGoogle(){
 async function googleStops(p){
   const {Place,SearchNearbyRankPreference}=await ensureGoogle();
   const {places}=await Place.searchNearby({
-    fields:["displayName","location","types","businessStatus","regularOpeningHours","utcOffsetMinutes"],
+    fields:["id","displayName","location","types","businessStatus","regularOpeningHours","utcOffsetMinutes"],
     locationRestriction:{center:{lat:p.lat,lng:p.lon},radius:16000},
     includedTypes:["restaurant","cafe","fast_food_restaurant","gas_station","library",
                    "park","tourist_attraction","supermarket","convenience_store"],
@@ -213,7 +213,7 @@ async function googleStops(p){
     if(has('library','museum','tourist_attraction')){type='attraction';}
     else if(has('park','playground')){type='outdoor';enclosed=false;}
     else if(has('gas_station','rest_stop')){type=has('rest_stop')?'restarea':'chain';enclosed=false;}
-    return {name:pl.displayName||'Place',type,lat,lon,county:'(live)',
+    return {name:pl.displayName||'Place',type,lat,lon,county:'(live)',placeId:pl.id,
             amen:types.slice(0,3).map(t=>t.replace(/_/g,' ')),open24:false,openNow:open,enclosed,live:true};
   }));
   liveCount=out.length; return out;
@@ -316,13 +316,15 @@ function card(s){
     advice=`<div class="note alert">🥶 It's freezing here — an outdoor spot may not work for long.</div>`;
   else if(s.cold)
     advice=`<div class="note">Cold out — a quick warm indoor break (restroom + changing) is the move.</div>`;
-  const dirUrl=`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}`;
+  const mapUrl = s.placeId
+    ? `https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}&query_place_id=${encodeURIComponent(s.placeId)}`
+    : `https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`;
   return `<div class="card ${hot&&s.enclosed?'flag-hot':''}">
     <div class="row" style="justify-content:space-between">
       <h3>${tIcon} ${s.name}</h3><span class="eta">${s.eta} min</span>
     </div>
     <div class="mini">${s.miles.toFixed(0)} mi · ${s.county}${s.live?' · live':''} ·
-      <a href="${dirUrl}" target="_blank">navigate →</a></div>
+      <a href="${mapUrl}" target="_blank">open in Maps →</a></div>
     <div class="chips">${chips.join('')}</div>
     ${advice}
   </div>`;
