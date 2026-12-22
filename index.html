@@ -47,6 +47,9 @@
     <button onclick="setDest()">Set</button>
   </div>
   <div id="destbar" class="mini"></div>
+  <div class="row" style="margin-top:6px">
+    <select id="svc" onchange="openSvc()" style="flex:1"><option value="">Service stops along route</option></select>
+  </div>
 
   <button id="woke" onclick="refresh()">👶 Baby just woke up — find a stop</button>
 
@@ -103,19 +106,25 @@ function getKey(){ return (localStorage.getItem('gkey')||'').trim(); }
 function keyStat(){ const el=document.getElementById('keystat'); if(el) el.textContent=getKey()?'key saved on this device ✓':'no key — live search off'; const i=document.getElementById('keyin'); if(i) i.value=''; }
 function saveKey(){ const i=document.getElementById('keyin'), v=(i.value||'').trim();
   if(v) localStorage.setItem('gkey', v); else localStorage.removeItem('gkey');
-  _gplaces=null;
+  _g=null;
   if(window.google&&google.maps){ location.reload(); return; }
   keyStat(); refresh(); }
 
-/* ---------- Google Places (New) loader ---------- */
-let _gplaces=null;
+/* ---------- Google Maps loader (Places + Routes + Geometry) ---------- */
+let _g=null;
 async function ensureGoogle(){
   const key=getKey(); if(!key) return null;
   if(!(window.google&&google.maps&&google.maps.importLibrary)){
     ((g)=>{var h,a,k,p="The Google Maps JavaScript API",c="google",l="importLibrary",q="__ib__",m=document,b=window;b=b[c]||(b[c]={});var d=b.maps||(b.maps={}),r=new Set,e=new URLSearchParams,u=()=>h||(h=new Promise(async(f,n)=>{await(a=m.createElement("script"));e.set("libraries",[...r]+"");for(k in g)e.set(k.replace(/[A-Z]/g,t=>"_"+t[0].toLowerCase()),g[k]);e.set("callback",c+".maps."+q);a.src=`https://maps.${c}apis.com/maps/api/js?`+e;d[q]=f;a.onerror=()=>h=n(Error(p+" could not load."));a.nonce=m.querySelector("script[nonce]")?.nonce||"";m.head.append(a)}));d[l]?console.warn(p+" only loads once. Ignoring:",g):d[l]=(f,...n)=>r.add(f)&&u().then(()=>d[l](f,...n))})({key:key,v:"weekly"});
   }
-  if(!_gplaces) _gplaces = await google.maps.importLibrary("places");
-  return _gplaces;
+  if(!_g){
+    const [places,routes,geometry]=await Promise.all([
+      google.maps.importLibrary("places"),
+      google.maps.importLibrary("routes"),
+      google.maps.importLibrary("geometry")]);
+    _g={...places, DirectionsService:routes.DirectionsService, geometry};
+  }
+  return _g;
 }
 function _coord(loc){ return {lat: typeof loc.lat==='function'?loc.lat():loc.lat, lon: typeof loc.lng==='function'?loc.lng():loc.lng}; }
 
@@ -149,6 +158,99 @@ async function googleStops(p){
             amen:types.slice(0,3).map(t=>t.replace(/_/g,' ')),openNow:open,enclosed,live:true};
   }));
   liveCount=out.length; return out;
+}
+
+/* ---------- Service stops ALONG THE ROUTE (Directions + Places search-along-route) ---------- */
+let routeStops=[], routeLoading=false;
+
+function placeToStop(pl){
+  const c=_coord(pl.location), types=pl.types||[];
+  const has=(...t)=>t.some(x=>types.includes(x));
+  let enclosed=true, kind='stop';
+  if(has('rest_stop')){ enclosed=false; kind='rest stop'; }
+  else if(has('gas_station')){ enclosed=false;
+    kind = has('restaurant','fast_food_restaurant') ? 'plaza · fuel + food'
+         : has('convenience_store') ? 'fuel + convenience' : 'fuel'; }
+  return {name:pl.displayName||'Place', lat:c.lat, lon:c.lon, placeId:pl.id, kind,
+          amen:(types||[]).filter(t=>!['point_of_interest','establishment'].includes(t)).slice(0,4).map(t=>t.replace(/_/g,' ')),
+          enclosed, live:true};
+}
+
+function chunkPath(path, g, maxM){
+  const chunks=[]; let seg=[path[0]], acc=0;
+  for(let i=1;i<path.length;i++){
+    acc += g.geometry.spherical.computeDistanceBetween(path[i-1],path[i]);
+    seg.push(path[i]);
+    if(acc>=maxM){ chunks.push(g.geometry.encoding.encodePath(seg)); seg=[path[i]]; acc=0; }
+  }
+  if(seg.length>1) chunks.push(g.geometry.encoding.encodePath(seg));
+  return chunks;
+}
+
+async function computeRouteStops(origin, destination){
+  const g=await ensureGoogle(); if(!g) return [];
+  const ds=new g.DirectionsService();
+  const res=await ds.route({ origin:{lat:origin.lat,lng:origin.lon},
+    destination:{lat:destination.lat,lng:destination.lon},
+    travelMode:(google.maps.TravelMode&&google.maps.TravelMode.DRIVING)||'DRIVING' });
+  const route=res.routes[0];
+  const path = route.overview_path || g.geometry.encoding.decodePath(route.overview_polyline);
+  const chunks = chunkPath(path, g, 150000).slice(0,5);   // ~150km segments, capped for cost
+  const found=new Map();
+  for(const poly of chunks){
+    for(const q of ["rest area","gas station"]){
+      try{
+        const {places}=await g.Place.searchByText({ textQuery:q, maxResultCount:20,
+          fields:["id","displayName","location","types"],
+          searchAlongRouteParameters:{polyline:{encodedPolyline:poly}} });
+        (places||[]).forEach(pl=>{ if(pl.id && !found.has(pl.id)) found.set(pl.id, placeToStop(pl)); });
+      }catch(e){ console.warn("search-along-route failed:",q,e); }
+    }
+  }
+  const stops=[...found.values()];
+  stops.forEach(s=> s.along=km(origin,s)); stops.sort((a,b)=>a.along-b.along);
+  return stops;
+}
+
+async function loadRoute(){
+  if(routeLoading) return;
+  const bar=document.getElementById('destbar');
+  if(!dest || !pos || !getKey()){ routeStops=[]; fillSvc(); return; }
+  routeLoading=true; bar.textContent='🎯 '+dest.name+' · finding service stops…';
+  try{ routeStops=await computeRouteStops(pos, dest);
+       bar.textContent='🎯 Destination: '+dest.name+' · '+routeStops.length+' service stops on route'; }
+  catch(e){ routeStops=[]; console.warn("route failed:",e);
+       bar.textContent='🎯 '+dest.name+' · route unavailable (enable Directions API?)'; }
+  routeLoading=false; fillSvc(); refresh();
+}
+function fillSvc(){
+  const sel=document.getElementById('svc'); if(!sel) return;
+  sel.innerHTML='<option value="">Service stops along route ('+routeStops.length+')</option>'+
+    routeStops.map((s,i)=>`<option value="${i}">${s.name} — ${s.kind}</option>`).join('');
+}
+function openSvc(){ const sel=document.getElementById('svc'), i=sel.value; if(i==='')return;
+  const s=routeStops[+i];
+  window.open(`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}&query_place_id=${encodeURIComponent(s.placeId)}`,'_blank');
+  sel.value=''; }
+
+function nextService(){
+  if(!routeStops.length || !pos) return null;
+  let list=routeStops.map(s=>({...s, miles:km(pos,s)*0.621371}));
+  if(dest){ const dHere=km(pos,dest); list=list.filter(s=> km(s,dest) < dHere-0.2); }
+  list.forEach(s=> s.eta=Math.round(s.miles/55*60)); list.sort((a,b)=>a.miles-b.miles);
+  return list[0]||null;
+}
+function svcCard(s){
+  const mz=measlesAt(s);
+  const chips=[`<span class="chip good">${s.kind}</span>`]
+    .concat((s.amen||[]).slice(0,4).map(a=>`<span class="chip">${a}</span>`));
+  const warn = mz&&mz.level>=3 ? `<div class="note alert">🦠 In a measles hotspot — quick in-and-out.</div>` : '';
+  const mapUrl=`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}&query_place_id=${encodeURIComponent(s.placeId)}`;
+  return `<div class="card" style="border-color:var(--accent)">
+    <div class="row" style="justify-content:space-between">
+      <h3>⛽ Next service · ${s.name}</h3><span class="eta">${s.eta} min</span></div>
+    <div class="mini">${s.miles.toFixed(0)} mi ahead · <a href="${mapUrl}" target="_blank">open in Maps →</a></div>
+    <div class="chips">${chips.join('')}</div>${warn}</div>`;
 }
 
 /* ---------- MEASLES HOTSPOT ZONES (snapshot Dec 2026; centroid + radius km) ---------- */
@@ -190,6 +292,7 @@ async function setDest(){
   bar.textContent='finding “'+q+'”…';
   try{ dest=await geocode(q); bar.textContent = dest? '🎯 Destination: '+dest.name : 'destination not found'; }
   catch(e){ bar.textContent='lookup failed — check key / Places API'; console.warn(e); }
+  if(dest) await loadRoute();
   refresh();
 }
 async function setPosManual(){
@@ -247,7 +350,8 @@ async function refresh(){
   let liveNote='';
   if(!getKey()) liveNote=`<div class="mini" style="margin:4px 0 2px">🔑 enter your Google key above to load places</div>`;
   else liveNote=`<div class="mini" style="margin:4px 0 2px">🛰 ${liveSrc||'live'}: ${liveErr?'search failed — check key / see console':(liveCount!=null?liveCount+' nearby places found':'…')}</div>`;
-  stopsEl.innerHTML = liveNote + (cand.length ? cand.map(card).join('')
+  const ns=nextService();
+  stopsEl.innerHTML = (ns?svcCard(ns):'') + liveNote + (cand.length ? cand.map(card).join('')
     : `<div class="card">No stop in range${dest?' toward your destination':''}. Widen the time window${dest?', or clear the destination':''}.</div>`);
 }
 
@@ -285,7 +389,9 @@ function card(s){
 /* ---------- location ---------- */
 function onPos(p){ pos={lat:p.coords.latitude,lon:p.coords.longitude};
   document.getElementById('locbar').className='banner ok';
-  document.getElementById('locbar').innerHTML=`📍 ${pos.lat.toFixed(3)}, ${pos.lon.toFixed(3)} · tracking`; refresh(); }
+  document.getElementById('locbar').innerHTML=`📍 ${pos.lat.toFixed(3)}, ${pos.lon.toFixed(3)} · tracking`;
+  if(dest && !routeStops.length && !routeLoading) loadRoute();
+  refresh(); }
 function onErr(){ document.getElementById('locbar').className='banner mod';
   document.getElementById('locbar').innerHTML='📍 GPS unavailable — set your position manually below.'; }
 if(navigator.geolocation){ watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:15000,timeout:12000}); }
